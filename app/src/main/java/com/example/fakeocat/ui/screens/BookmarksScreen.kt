@@ -116,10 +116,8 @@ fun BookmarksScreen(
                         onRemove = { viewModel.removeBookmark(bookmark) },
                         onSpeak = viewModel::speak,
                         onJumpToChat = {
-                            if (bookmark.sourceMessageId != null) {
-                                viewModel.loadHistoryIntoDisplay()
-                                onNavigateToChat()
-                            }
+                            viewModel.openBookmarkConversation(bookmark)
+                            onNavigateToChat()
                         }
                     )
                 }
@@ -203,14 +201,12 @@ fun BookmarkItem(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (bookmark.sourceMessageId != null) {
-                        TextButton(onClick = onJumpToChat) {
-                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("跳转到对话", fontSize = 13.sp)
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(onClick = onJumpToChat) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("跳转到对话", fontSize = 13.sp)
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     IconButton(onClick = { expanded = false }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Collapse")

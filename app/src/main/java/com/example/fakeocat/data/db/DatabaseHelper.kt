@@ -244,17 +244,28 @@ class DatabaseHelper(
         val sendData = {
             val list = queryMessages("""
                 SELECT
-                    m.$COL_ID,
-                    m.$COL_TEXT,
-                    m.$COL_IS_USER,
-                    m.$COL_TIMESTAMP,
-                    m.$COL_MODE,
-                    CASE WHEN b.$COL_ID IS NULL THEN 0 ELSE 1 END AS $COL_IS_BOOKMARKED
-                FROM $TABLE_MESSAGES m
-                LEFT JOIN $TABLE_BOOKMARKS b
-                ON b.$COL_SOURCE_MESSAGE_ID = m.$COL_ID
-                ORDER BY m.$COL_TIMESTAMP ASC
-                LIMIT $limit
+                    $COL_ID,
+                    $COL_TEXT,
+                    $COL_IS_USER,
+                    $COL_TIMESTAMP,
+                    $COL_MODE,
+                    $COL_IS_BOOKMARKED
+                FROM (
+                    SELECT
+                        m.$COL_ID,
+                        m.$COL_TEXT,
+                        m.$COL_IS_USER,
+                        m.$COL_TIMESTAMP,
+                        m.$COL_MODE,
+                        CASE WHEN EXISTS (
+                            SELECT 1 FROM $TABLE_BOOKMARKS b
+                            WHERE b.$COL_SOURCE_MESSAGE_ID = m.$COL_ID
+                        ) THEN 1 ELSE 0 END AS $COL_IS_BOOKMARKED
+                    FROM $TABLE_MESSAGES m
+                    ORDER BY m.$COL_TIMESTAMP DESC, m.$COL_ID DESC
+                    LIMIT $limit
+                )
+                ORDER BY $COL_TIMESTAMP ASC, $COL_ID ASC
             """.trimIndent())
             trySend(list)
             Unit
@@ -294,6 +305,15 @@ class DatabaseHelper(
         withContext(Dispatchers.IO) {
             if (message.id <= 0) return@withContext -1L
 
+            val existingCursor = readableDatabase.rawQuery(
+                "SELECT $COL_ID FROM $TABLE_BOOKMARKS WHERE $COL_SOURCE_MESSAGE_ID = ? LIMIT 1",
+                arrayOf(message.id.toString())
+            )
+            val existingId = existingCursor.use {
+                if (it.moveToFirst()) it.getLong(0) else null
+            }
+            if (existingId != null) return@withContext existingId
+
             val values = ContentValues().apply {
                 put(COL_SOURCE_MESSAGE_ID, message.id)
                 put(COL_TEXT, obfuscate(message.text))
@@ -305,6 +325,91 @@ class DatabaseHelper(
             val id = writableDatabase.insert(TABLE_BOOKMARKS, null, values)
             notifyChange()
             id
+        }
+
+    /**
+     * 获取单条收藏对应的独立对话消息（1~2 条：关联问答对，若原消息已被删除则回退为收藏快照）。
+     */
+    suspend fun getConversationForBookmark(bookmark: BookmarkEntity): List<MessageEntity> =
+        withContext(Dispatchers.IO) {
+            val selectColumns = """
+                SELECT
+                    m.$COL_ID,
+                    m.$COL_TEXT,
+                    m.$COL_IS_USER,
+                    m.$COL_TIMESTAMP,
+                    m.$COL_MODE,
+                    CASE WHEN EXISTS (
+                        SELECT 1 FROM $TABLE_BOOKMARKS b
+                        WHERE b.$COL_SOURCE_MESSAGE_ID = m.$COL_ID
+                    ) THEN 1 ELSE 0 END AS $COL_IS_BOOKMARKED
+                FROM $TABLE_MESSAGES m
+            """.trimIndent()
+
+            val sourceId = bookmark.sourceMessageId
+            val sourceMessage = if (sourceId != null) {
+                queryMessages(
+                    "$selectColumns WHERE m.$COL_ID = ? LIMIT 1",
+                    arrayOf(sourceId.toString())
+                ).firstOrNull()
+            } else {
+                null
+            }
+
+            if (sourceMessage == null) {
+                return@withContext listOf(
+                    MessageEntity(
+                        id = -bookmark.id,
+                        text = bookmark.text,
+                        isUser = bookmark.isUser,
+                        timestamp = bookmark.messageTimestamp,
+                        mode = bookmark.mode,
+                        isBookmarked = true
+                    )
+                )
+            }
+
+            if (!sourceMessage.isUser) {
+                val prevMessage = queryMessages(
+                    """
+                    $selectColumns
+                    WHERE (m.$COL_TIMESTAMP < ? OR (m.$COL_TIMESTAMP = ? AND m.$COL_ID < ?))
+                    ORDER BY m.$COL_TIMESTAMP DESC, m.$COL_ID DESC
+                    LIMIT 1
+                    """.trimIndent(),
+                    arrayOf(
+                        sourceMessage.timestamp.toString(),
+                        sourceMessage.timestamp.toString(),
+                        sourceMessage.id.toString()
+                    )
+                ).firstOrNull()
+
+                if (prevMessage != null && prevMessage.isUser) {
+                    listOf(prevMessage, sourceMessage)
+                } else {
+                    listOf(sourceMessage)
+                }
+            } else {
+                val nextMessage = queryMessages(
+                    """
+                    $selectColumns
+                    WHERE (m.$COL_TIMESTAMP > ? OR (m.$COL_TIMESTAMP = ? AND m.$COL_ID > ?))
+                    ORDER BY m.$COL_TIMESTAMP ASC, m.$COL_ID ASC
+                    LIMIT 1
+                    """.trimIndent(),
+                    arrayOf(
+                        sourceMessage.timestamp.toString(),
+                        sourceMessage.timestamp.toString(),
+                        sourceMessage.id.toString()
+                    )
+                ).firstOrNull()
+
+                if (nextMessage != null && !nextMessage.isUser) {
+                    listOf(sourceMessage, nextMessage)
+                } else {
+                    listOf(sourceMessage)
+                }
+            }
         }
 
     suspend fun removeBookmarkBySourceMessageId(messageId: Long) = withContext(Dispatchers.IO) {
@@ -329,9 +434,9 @@ class DatabaseHelper(
     // 私有查询辅助方法（读取后解码）
     // ═══════════════════════════════════════════════════
 
-    private fun queryMessages(sql: String): List<MessageEntity> {
+    private fun queryMessages(sql: String, selectionArgs: Array<String>? = null): List<MessageEntity> {
         val messages = mutableListOf<MessageEntity>()
-        val cursor: Cursor = readableDatabase.rawQuery(sql, null)
+        val cursor: Cursor = readableDatabase.rawQuery(sql, selectionArgs)
         cursor.use {
             while (it.moveToNext()) {
                 messages.add(

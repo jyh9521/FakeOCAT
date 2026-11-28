@@ -12,9 +12,7 @@ class AiProviderCatalogTest {
     @Test
     fun providers_match_required_order() {
         val expected = listOf(
-            "openai", "anthropic", "gemini", "grok",
-            "mimo", "deepseek", "qwen", "hunyuan",
-            "ernie", "zhipu", "kimi", "minimax"
+            "openai", "anthropic", "gemini", "deepseek", "mimo"
         )
 
         val actual = AiProviderCatalog.providers.map { it.id }
@@ -32,19 +30,16 @@ class AiProviderCatalogTest {
     }
 
     @Test
-    fun anthropic_does_not_support_model_list() {
+    fun anthropic_supports_model_list() {
         val anthropic = AiProviderCatalog.getProvider("anthropic")
         assertNotNull(anthropic)
-        assertEquals(false, anthropic!!.supportsModelList)
-        assertNull(anthropic.modelsEndpoint)
+        assertEquals(true, anthropic!!.supportsModelList)
+        assertEquals("https://api.anthropic.com/v1/models", anthropic.modelsEndpoint)
     }
 
     @Test
     fun openai_compatible_providers_have_models_endpoints() {
-        val openaiCompat = listOf(
-            "openai", "grok", "mimo", "deepseek", "qwen",
-            "hunyuan", "ernie", "zhipu", "kimi", "minimax"
-        )
+        val openaiCompat = listOf("openai", "deepseek", "mimo")
         val byId = AiProviderCatalog.providers.associateBy { it.id }
         for (id in openaiCompat) {
             assertNotNull("$id should have modelsEndpoint", byId[id]?.modelsEndpoint)
@@ -64,14 +59,14 @@ class AiProviderCatalogTest {
     fun ids_are_unique() {
         val ids = AiProviderCatalog.providers.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
-        assertTrue(ids.size == 12)
+        assertEquals(5, ids.size)
     }
 
     // ── 新增：EndpointProfile 机制测试 ──────────────────────────
 
     @Test
     fun multi_endpoint_providers_have_multiple_profiles() {
-        val multiEndpointIds = listOf("openai", "anthropic", "gemini", "mimo", "qwen", "ernie", "hunyuan", "kimi")
+        val multiEndpointIds = listOf("openai", "anthropic", "gemini", "mimo")
         for (id in multiEndpointIds) {
             val provider = AiProviderCatalog.getProvider(id)
             assertNotNull("Provider $id should exist", provider)
@@ -82,7 +77,7 @@ class AiProviderCatalogTest {
 
     @Test
     fun single_endpoint_providers_have_one_profile() {
-        val singleEndpointIds = listOf("grok", "deepseek", "zhipu", "minimax")
+        val singleEndpointIds = listOf("deepseek")
         for (id in singleEndpointIds) {
             val provider = AiProviderCatalog.getProvider(id)
             assertNotNull("Provider $id should exist", provider)
@@ -142,7 +137,7 @@ class AiProviderCatalogTest {
         assertEquals(AiAuthScheme.AnthropicApiKeyHeader, anthropic.authScheme)
 
         val gemini = AiProviderCatalog.getProvider("gemini")!!
-        assertEquals(AiAuthScheme.GeminiApiKeyQuery, gemini.authScheme)
+        assertEquals(AiAuthScheme.GeminiApiKeyHeader, gemini.authScheme)
 
         val openai = AiProviderCatalog.getProvider("openai")!!
         assertEquals(AiAuthScheme.BearerToken, openai.authScheme)

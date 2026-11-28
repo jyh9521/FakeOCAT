@@ -33,10 +33,6 @@ object ConnectionPrewarmer {
             "sha256/PLNqWhvts4aLeuvBGZ2pDdKMfEF+w24PNmK0lnIH0Jc=")
         .add("api.deepseek.com",
             "sha256/v6jE0yqApnVtkKqJ7dSnRru0HkMRhcv5JhX1Pz4/z9I=")
-        .add("api.mistral.ai",
-            "sha256/9RArj3lJHCZ5gMr0qDVOjZs2UJ+emZfRvhQ7v+xY/KM=")
-        .add("api.x.ai",
-            "sha256/3HeDDOKCxGnZy3pDdKm1lhOIG/kSaLFUjYRTCpM8lMA=")
         .build()
 
     // 用于预热的轻量级 HTTP 客户端（短超时，快速失败）
@@ -64,10 +60,10 @@ object ConnectionPrewarmer {
         },
         "anthropic" to { apiKey ->
             Request.Builder()
-                .url("https://api.anthropic.com/v1/messages")
+                .url("https://api.anthropic.com/v1/models")
                 .addHeader("x-api-key", apiKey)
                 .addHeader("anthropic-version", "2023-06-01")
-                .method("OPTIONS", null)
+                .method("GET", null)
                 .build()
         },
         "gemini" to { apiKey ->
@@ -84,16 +80,9 @@ object ConnectionPrewarmer {
                 .method("GET", null)
                 .build()
         },
-        "grok" to { apiKey ->
+        "mimo" to { apiKey ->
             Request.Builder()
-                .url("https://api.x.ai/v1/models")
-                .addHeader("Authorization", "Bearer $apiKey")
-                .method("GET", null)
-                .build()
-        },
-        "qwen" to { apiKey ->
-            Request.Builder()
-                .url("https://dashscope.aliyuncs.com/compatible-mode/v1/models")
+                .url("https://api.xiaomimimo.com/v1/models")
                 .addHeader("Authorization", "Bearer $apiKey")
                 .method("GET", null)
                 .build()

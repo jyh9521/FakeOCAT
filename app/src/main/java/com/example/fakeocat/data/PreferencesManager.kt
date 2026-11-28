@@ -40,7 +40,7 @@ class PreferencesManager(
         val API_KEY_ANTHROPIC = stringPreferencesKey("api_key_anthropic")
         val API_KEY_GEMINI = stringPreferencesKey("api_key_gemini")
         val API_KEY_DEEPSEEK = stringPreferencesKey("api_key_deepseek")
-        val API_KEY_GROK = stringPreferencesKey("api_key_grok")
+        val API_KEY_MIMO = stringPreferencesKey("api_key_mimo")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val NATIVE_LANGUAGE = stringPreferencesKey("native_language")
@@ -58,8 +58,9 @@ class PreferencesManager(
             stringPreferencesKey("endpoint_config_${provider}_${profileId}_$fieldKey")
     }
 
-    val selectedProviderFlow: Flow<String> = context.dataStore.data.map { 
-        val p = it[SELECTED_PROVIDER] ?: "openai"
+    val selectedProviderFlow: Flow<String> = context.dataStore.data.map {
+        val raw = it[SELECTED_PROVIDER] ?: "openai"
+        val p = if (AiProviderCatalog.getProvider(raw) != null) raw else "openai"
         Log.d(TAG, "Current selected provider: $p")
         p
     }
@@ -244,14 +245,15 @@ class PreferencesManager(
      * 优先使用用户选择的 profile ID；其次使用 Provider 的默认 profile。
      */
     suspend fun resolveEndpointProfile(providerId: String): EndpointProfile {
+        val provider = AiProviderCatalog.getProvider(providerId)
+            ?: AiProviderCatalog.providers.first()
         val savedProfileId = context.dataStore.data.first()[
-            selectedEndpointKey(providerId)
+            selectedEndpointKey(provider.id)
         ] ?: ""
         return if (savedProfileId.isNotBlank()) {
-            AiProviderCatalog.getEndpoint(providerId, savedProfileId)
-                ?: AiProviderCatalog.getProvider(providerId)!!.defaultProfile
+            provider.getProfile(savedProfileId) ?: provider.defaultProfile
         } else {
-            AiProviderCatalog.getProvider(providerId)!!.defaultProfile
+            provider.defaultProfile
         }
     }
 

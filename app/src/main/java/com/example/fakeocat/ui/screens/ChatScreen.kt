@@ -364,9 +364,15 @@ fun ChatScreen(
 
     val effectiveLang = howToSayLang ?: targetLang
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    val hasStatusItem = uiState is ChatUiState.Loading ||
+        uiState is ChatUiState.Generating ||
+        uiState is ChatUiState.Error
+    val totalItemCount = messages.size + if (hasStatusItem) 1 else 0
+    val lastMessageId = messages.lastOrNull()?.id
+
+    LaunchedEffect(totalItemCount, lastMessageId) {
+        if (totalItemCount > 0) {
+            listState.animateScrollToItem(totalItemCount - 1)
         }
     }
 

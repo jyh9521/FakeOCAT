@@ -8,9 +8,9 @@ FakeOCAT は、複数の AI サービスに対応した語学学習 Android ア�
 
 ## 📱 機能
 
-- **🤖 12 社の AI プロバイダー** — OpenAI、Anthropic (Claude)、Google (Gemini)、Grok (xAI)、小米 MiMo、DeepSeek、Alibaba 通義千問、Tencent 混元、百度文心一言、智譜 AI (GLM)、Kimi (月之暗面)、MiniMax の API アダプターを内蔵。いつでも自由に切り替え可能。
-- **🔀 マルチエンドポイント / マルチプラン対応** — 8 社のプロバイダーが複数の接続方式を提供：OpenAI（ダイレクト / Azure OpenAI）、Anthropic（ダイレクト / AWS Bedrock / Google Vertex AI）、Gemini（AI Studio / Vertex AI）、小米 MiMo（従量課金 / Token Plan）、Alibaba 通義千問（互換モード / ネイティブ API）、百度文心一言（千帆 v2 / 千帆 v1）、Tencent 混元（独立 API / Tencent Cloud API）、Kimi（中国版 / 国際版）。
-- **📋 動的モデル取得** — 各プロバイダーの API から利用可能なモデル一覧をリアルタイムで取得し、ドロップダウン選択または手動入力でモデルを指定可能。
+- **🤖 主要 5 社の AI プロバイダー** — ChatGPT (OpenAI)、Claude (Anthropic)、Google (Gemini)、DeepSeek、小米 MiMo の最新 API アダプターを内蔵。いつでも自由に切り替え可能。
+- **🔀 マルチエンドポイント / マルチプラン対応** — 複数の公式接続方式を提供：OpenAI（ダイレクト / Azure OpenAI）、Anthropic（ダイレクト / AWS Bedrock / Google Vertex AI）、Gemini（AI Studio / Vertex AI）、小米 MiMo（従量課金 / Token Plan）、DeepSeek（ダイレクト）。
+- **📋 動的モデル取得** — 5 社すべてが公式 `/models` API による利用可能モデル一覧のリアルタイム取得に対応し、ドロップダウン選択または手動入力でモデルを指定可能。
 - **📖 3 つの学習モード** — 「X語でどう言う？」（中→外翻訳）、「どういう意味？」（外→中説明）、「フリーチャット」（自由対話）で、インプットとアウトプットの両方をカバー。
 - **⚡ ストリーミング応答** — OkHttp ベースの SSE ストリーミングにより、トークン単位で AI の返信をリアルタイム表示。
 - **📝 Markdown レンダリング** — コードハイライト、テーブル、リストなどのリッチテキストに対応。キーワードには発音ボタンと国際音声記号 (IPA) の注釈付き。
@@ -27,18 +27,11 @@ FakeOCAT は、複数の AI サービスに対応した語学学習 Android ア�
 
 | プロバイダー | エンドポイント | 認証方式 |
 |-------------|---------------|----------|
-| **OpenAI** | ダイレクト / Azure OpenAI | Bearer Token / Azure API Key |
-| **Anthropic** | ダイレクト / AWS Bedrock / GCP Vertex AI | API Key Header / AWS SigV4 / GCP OAuth 2.0 |
-| **Gemini** | AI Studio / Vertex AI | API Key (Query) / GCP OAuth 2.0 |
-| **Grok (xAI)** | ダイレクト | Bearer Token |
-| **小米 MiMo** | 従量課金 / Token Plan | Bearer Token |
+| **ChatGPT (OpenAI)** | ダイレクト / Azure OpenAI | Bearer Token / Azure API Key |
+| **Claude (Anthropic)** | ダイレクト / AWS Bedrock / GCP Vertex AI | `x-api-key` + `anthropic-version` / AWS SigV4 / GCP OAuth 2.0 |
+| **Gemini** | AI Studio / Vertex AI | `x-goog-api-key` Header / GCP OAuth 2.0 |
 | **DeepSeek** | ダイレクト | Bearer Token |
-| **Alibaba 通義千問** | DashScope 互換 / DashScope ネイティブ | Bearer Token |
-| **Tencent 混元** | 独立 API / Tencent Cloud TC3 | Bearer Token / TC3-HMAC-SHA256 署名 |
-| **百度文心一言** | 千帆 v2 / 千帆 v1 | Bearer Token / OAuth 2.0 Access Token |
-| **智譜 AI** | ダイレクト | Bearer Token |
-| **Kimi（月之暗面）** | 中国版 (moonshot.cn) / 国際版 (moonshot.ai) | Bearer Token |
-| **MiniMax** | ダイレクト | Bearer Token |
+| **小米 MiMo** | 従量課金 / Token Plan | Bearer Token |
 
 ---
 
@@ -142,25 +135,19 @@ FakeOCAT/
 │   │   │   └── LanguageConfigManager.kt # 言語設定マネージャー
 │   │   └── theme/                      # Material3 テーマ設定（Color / Theme / Type）
 │   ├── network/                        # ネットワーク層
-│   │   ├── AiProviderCatalog.kt        # 12 プロバイダー＋エンドポイント設定カタログ
+│   │   ├── AiProviderCatalog.kt        # 5 プロバイダー＋エンドポイント設定カタログ
 │   │   ├── EndpointProfile.kt          # エンドポイントプロファイルデータモデル（URLテンプレート、認証、プロトコル）
 │   │   ├── LlmClient.kt               # 統合ストリーミングチャットクライアント（OkHttp SSE）
-│   │   ├── RequestBuilder.kt           # プロトコル別リクエストボディ構築（10 種の API プロトコル）
+│   │   ├── RequestBuilder.kt           # プロトコル別リクエストボディ構築（7 種の API プロトコル）
 │   │   ├── ProviderStreamParsers.kt    # 統合 SSE ストリームパーサー分岐
 │   │   ├── ModelFetcher.kt             # 動的モデル一覧取得
 │   │   ├── ModelCache.kt               # モデル一覧メモリキャッシュ（30 分 TTL）
 │   │   ├── ConnectionPrewarmer.kt      # コネクションプリウォーマー
 │   │   ├── TtsManager.kt              # TTS 音声合成マネージャー
 │   │   ├── ResponseCache.kt           # AI レスポンスキャッシュ（メモリ LRU ＋ディスク）
-│   │   ├── auth/                       # 認証署名器
-│   │   │   ├── AwsSigV4Signer.kt      # AWS Signature V4（Bedrock）
-│   │   │   ├── GcpOAuth2Signer.kt     # GCP Service Account OAuth 2.0（Vertex AI）
-│   │   │   ├── TencentCloudTC3Signer.kt # Tencent Cloud TC3-HMAC-SHA256 署名
-│   │   │   └── BaiduAccessTokenFetcher.kt # 百度 OAuth 2.0 Access Token
-│   │   └── parsers/                    # カスタム SSE パーサー
-│   │       ├── DashScopeNativeParser.kt  # Alibaba DashScope ネイティブ形式
-│   │       ├── QianfanV1Parser.kt        # 百度千帆 v1 REST-RPC 形式
-│   │       └── TencentCloudTC3Parser.kt  # Tencent Cloud TC3 レスポンス形式
+│   │   └── auth/                       # 認証署名器
+│   │       ├── AwsSigV4Signer.kt      # AWS Signature V4（Bedrock）
+│   │       └── GcpOAuth2Signer.kt     # GCP Service Account OAuth 2.0（Vertex AI）
 │   └── data/                           # データ層
 │       ├── PreferencesManager.kt       # 設定管理（DataStore + EncryptedSharedPreferences）
 │       └── db/                         # SQLite データベース
@@ -177,7 +164,7 @@ FakeOCAT/
 
 ## ⚠️ 免責事項
 
-アプリには 12 社のプロバイダー向けの統合コードが含まれていますが、個人開発の制約により、現在 **Gemini**、**小米 MiMo**、**DeepSeek** が十分にテストされ、動作が保証されています。その他 9 社のプロバイダーアダプターは、実際の API キーにアクセスできない状態で実装された未検証のコードです。他のプロバイダーで問題が発生した場合は、Issue や Pull Request を歓迎します。
+アプリには ChatGPT (OpenAI)、Claude (Anthropic)、Gemini、DeepSeek、小米 MiMo の主要 5 社の最新 API アダプターを内蔵しています。個人開発の制約により、**Gemini**、**小米 MiMo**、**DeepSeek** は実機で十分にテスト済みです。OpenAI や Claude の利用時に問題が発生した場合は、Issue や Pull Request を歓迎します。
 
 ---
 

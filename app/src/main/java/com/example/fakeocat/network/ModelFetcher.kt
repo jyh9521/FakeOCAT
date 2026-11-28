@@ -2,9 +2,7 @@ package com.example.fakeocat.network
 
 import android.util.Log
 import com.example.fakeocat.network.auth.AwsSigV4Signer
-import com.example.fakeocat.network.auth.BaiduAccessTokenFetcher
 import com.example.fakeocat.network.auth.GcpOAuth2Signer
-import com.example.fakeocat.network.auth.TencentCloudTC3Signer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -77,7 +75,8 @@ class ModelFetcher(private val httpClient: OkHttpClient) {
 
         try {
             val models = when (provider.authScheme) {
-                AiAuthScheme.GeminiApiKeyQuery -> fetchGeminiModels(endpoint, apiKey)
+                AiAuthScheme.GeminiApiKeyHeader -> fetchGeminiModels(endpoint, apiKey)
+                AiAuthScheme.AnthropicApiKeyHeader -> fetchAnthropicModels(endpoint, apiKey)
                 else -> fetchOpenAICompatibleModels(endpoint, apiKey, provider.id)
             }
 
@@ -190,27 +189,19 @@ class ModelFetcher(private val httpClient: OkHttpClient) {
                 // apiKey 存储的是 Service Account JSON，需要先获取 access_token
                 GcpOAuth2Signer.getAccessToken(apiKey, httpClient)
             }
-            AiAuthScheme.BaiduAccessToken -> {
-                // apiKey 存储的是 API Key，需要 secret_key 获取 access_token
-                val secretKey = endpointConfig["secret_key"] ?: apiKey
-                BaiduAccessTokenFetcher.getAccessToken(apiKey, secretKey, httpClient)
-            }
             else -> apiKey
         }
         return when (profile.apiProtocol) {
             ApiProtocol.GeminiNative,
             ApiProtocol.VertexGemini -> {
-                // Gemini 格式：需要通过 query parameter 或 header 传递 key
-                val url = if (profile.authScheme == AiAuthScheme.GeminiApiKeyQuery) {
-                    "$endpoint?key=$effectiveApiKey"
-                } else {
-                    endpoint
-                }
-                val requestBuilder = Request.Builder().url(url).get()
-                if (profile.authScheme == AiAuthScheme.GcpOAuth2Bearer) {
-                    requestBuilder.addHeader("Authorization", "Bearer $effectiveApiKey")
-                }
+                val requestBuilder = Request.Builder().url(endpoint).get()
+                applyAuth(requestBuilder, profile, effectiveApiKey, endpointConfig)
                 fetchGeminiModelsFromRequest(requestBuilder.build())
+            }
+            ApiProtocol.AnthropicMessages -> {
+                val requestBuilder = Request.Builder().url(endpoint).get()
+                applyAuth(requestBuilder, profile, effectiveApiKey, endpointConfig)
+                fetchOpenAICompatibleModelsFromRequest(requestBuilder.build(), providerId)
             }
             else -> {
                 // OpenAI 兼容格式
@@ -237,9 +228,8 @@ class ModelFetcher(private val httpClient: OkHttpClient) {
                 requestBuilder.addHeader("api-key", apiKey)
             AiAuthScheme.GcpOAuth2Bearer ->
                 requestBuilder.addHeader("Authorization", "Bearer $apiKey")
-            AiAuthScheme.GeminiApiKeyQuery -> {
-                // 已在 URL 中处理
-            }
+            AiAuthScheme.GeminiApiKeyHeader ->
+                requestBuilder.addHeader("x-goog-api-key", apiKey)
             AiAuthScheme.AnthropicApiKeyHeader -> {
                 requestBuilder.addHeader("x-api-key", apiKey)
                 requestBuilder.addHeader("anthropic-version", "2023-06-01")
@@ -257,13 +247,6 @@ class ModelFetcher(private val httpClient: OkHttpClient) {
                     secretAccessKey = apiKey
                 )
                 signedHeaders.forEach { (k, v) -> requestBuilder.addHeader(k, v) }
-            }
-            AiAuthScheme.TencentCloudTC3 -> {
-                // 模型列表不支持 TC3 签名
-            }
-            AiAuthScheme.BaiduAccessToken -> {
-                val url = requestBuilder.build().url
-                requestBuilder.url(url.newBuilder().addQueryParameter("access_token", apiKey).build())
             }
         }
     }
@@ -293,8 +276,9 @@ class ModelFetcher(private val httpClient: OkHttpClient) {
             for (i in 0 until dataArray.length()) {
                 val obj = dataArray.getJSONObject(i)
                 val id = obj.getString("id")
+                val displayName = obj.optString("display_name", "").ifBlank { id }
                 if (shouldIncludeModel(id, providerId)) {
-                    models.add(AiModel(id = id))
+                    models.add(AiModel(id = id, displayName = displayName))
                 }
             }
             return models
@@ -377,48 +361,32 @@ class ModelFetcher(private val httpClient: OkHttpClient) {
     }
 
     /**
-     * Gemini 格式：`{ models: [{ name, displayName, supportedGenerationMethods }] }`
+     * Anthropic 格式：`GET /v1/models` → `{ data: [{ id, display_name }] }`
      */
-    private fun fetchGeminiModels(endpoint: String, apiKey: String): List<AiModel> {
-        val url = "$endpoint?key=$apiKey"
+    private fun fetchAnthropicModels(endpoint: String, apiKey: String): List<AiModel> {
         val request = Request.Builder()
-            .url(url)
+            .url(endpoint)
+            .addHeader("x-api-key", apiKey)
+            .addHeader("anthropic-version", "2023-06-01")
             .get()
             .build()
-
-        httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw ModelFetchException(
-                    httpStatusCode = response.code,
-                    message = "HTTP ${response.code}: ${response.message}"
-                )
-            }
-
-            val body = response.body?.string()
-                ?: throw RuntimeException("Empty response body")
-            val json = JSONObject(body)
-            val modelsArray = json.getJSONArray("models")
-
-            val models = mutableListOf<AiModel>()
-            for (i in 0 until modelsArray.length()) {
-                val obj = modelsArray.getJSONObject(i)
-                // 仅保留支持 generateContent 的模型
-                val methods = obj.optJSONArray("supportedGenerationMethods")
-                val supportsGenerate = (0 until (methods?.length() ?: 0))
-                    .any { methods?.getString(it) == "generateContent" }
-                if (!supportsGenerate) continue
-
-                val fullName = obj.getString("name")           // "models/gemini-2.5-flash"
-                val id = fullName.removePrefix("models/")       // "gemini-2.5-flash"
-                val displayName = obj.optString("displayName", id)
-                models.add(AiModel(id = id, displayName = displayName))
-            }
-            return models
-        }
+        return fetchOpenAICompatibleModelsFromRequest(request, "anthropic")
     }
 
     /**
-     * 过滤掉非聊天模型（embedding、audio、tts、dall-e、moderation 等）。
+     * Gemini 格式：`GET /v1beta/models`（Header `x-goog-api-key`）→ `{ models: [{ name, displayName, supportedGenerationMethods }] }`
+     */
+    private fun fetchGeminiModels(endpoint: String, apiKey: String): List<AiModel> {
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("x-goog-api-key", apiKey)
+            .get()
+            .build()
+        return fetchGeminiModelsFromRequest(request)
+    }
+
+    /**
+     * 过滤掉非聊天模型（embedding、audio、tts、dall-e、moderation、图像/视频生成等）。
      */
     private fun shouldIncludeModel(modelId: String, providerId: String): Boolean {
         val lower = modelId.lowercase()
@@ -426,7 +394,8 @@ class ModelFetcher(private val httpClient: OkHttpClient) {
             "dall-e", "whisper", "tts-", "text-embedding",
             "moderation", "omni-moderation", "gpt-4o-audio",
             "gpt-4o-mini-audio", "gpt-4o-realtime", "gpt-4o-mini-realtime",
-            "gpt-4o-search", "gpt-4o-mini-search"
+            "gpt-4o-search", "gpt-4o-mini-search", "gpt-image", "sora",
+            "babbage", "davinci"
         )
         val excludedSuffixes = listOf("-instruct", "-embedding", "-embed")
 

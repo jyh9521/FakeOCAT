@@ -1,8 +1,5 @@
 package com.example.fakeocat.network
 
-import com.example.fakeocat.network.parsers.DashScopeNativeParser
-import com.example.fakeocat.network.parsers.QianfanV1Parser
-import com.example.fakeocat.network.parsers.TencentCloudTC3Parser
 import org.json.JSONObject
 
 internal sealed class ParsedSseChunk {
@@ -80,7 +77,14 @@ internal object ProviderStreamParsers {
             return@ProviderStreamParser ParsedSseChunk.Done
         }
 
-        val text = obj.optJSONObject("delta")?.optString("text")
+        val delta = obj.optJSONObject("delta")
+        // 仅提取 text_delta 正文，忽略 thinking_delta 等思考过程块
+        val deltaType = delta?.optString("type", "") ?: ""
+        val text = if (deltaType.isEmpty() || deltaType == "text_delta") {
+            delta?.optNullableString("text")
+        } else {
+            null
+        }
         if (text.isNullOrBlank()) ParsedSseChunk.Ignore else ParsedSseChunk.Text(text)
     }
 
@@ -102,51 +106,19 @@ internal object ProviderStreamParsers {
         val candidate = obj.optJSONArray("candidates")?.optJSONObject(0)
         val content = candidate?.optJSONObject("content")
         val parts = content?.optJSONArray("parts")
-        val text = parts?.optJSONObject(0)?.optString("text")
-
-        if (text.isNullOrBlank()) ParsedSseChunk.Ignore else ParsedSseChunk.Text(text)
-    }
-
-    val hunyuan = ProviderStreamParser { type, data ->
-        when (val base = openAiCompatible.parse(type, data)) {
-            is ParsedSseChunk.Text -> base
-            ParsedSseChunk.Done -> ParsedSseChunk.Done
-            ParsedSseChunk.Ignore -> {
-                val obj = parseJson(data) ?: return@ProviderStreamParser ParsedSseChunk.Ignore
-                val text = firstNonBlank(
-                    obj.optNullableString("reply"),
-                    obj.optNullableString("result")
-                )
-                if (text.isNullOrBlank()) ParsedSseChunk.Ignore else ParsedSseChunk.Text(text)
+        val sb = StringBuilder()
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                // 过滤 Gemini 2.5/3.x 思考模型的 thought 块，仅输出最终回复正文
+                if (part.optBoolean("thought", false)) continue
+                val partText = part.optString("text", "")
+                if (partText.isNotEmpty()) sb.append(partText)
             }
         }
-    }
+        val text = sb.toString()
 
-    val ernie = ProviderStreamParser { type, data ->
-        when (val base = openAiCompatible.parse(type, data)) {
-            is ParsedSseChunk.Text -> base
-            ParsedSseChunk.Done -> ParsedSseChunk.Done
-            ParsedSseChunk.Ignore -> {
-                val obj = parseJson(data) ?: return@ProviderStreamParser ParsedSseChunk.Ignore
-                val text = obj.optNullableString("result")
-                if (text.isNullOrBlank()) ParsedSseChunk.Ignore else ParsedSseChunk.Text(text)
-            }
-        }
-    }
-
-    val minimax = ProviderStreamParser { type, data ->
-        when (val base = openAiCompatible.parse(type, data)) {
-            is ParsedSseChunk.Text -> base
-            ParsedSseChunk.Done -> ParsedSseChunk.Done
-            ParsedSseChunk.Ignore -> {
-                val obj = parseJson(data) ?: return@ProviderStreamParser ParsedSseChunk.Ignore
-                val text = firstNonBlank(
-                    obj.optNullableString("reply"),
-                    obj.optNullableString("output_text")
-                )
-                if (text.isNullOrBlank()) ParsedSseChunk.Ignore else ParsedSseChunk.Text(text)
-            }
-        }
+        if (text.isBlank()) ParsedSseChunk.Ignore else ParsedSseChunk.Text(text)
     }
 
     /**
@@ -165,10 +137,6 @@ internal object ProviderStreamParsers {
 
         ApiProtocol.GeminiNative,
         ApiProtocol.VertexGemini -> gemini
-
-        ApiProtocol.DashScopeNative -> DashScopeNativeParser
-        ApiProtocol.QianfanV1RPC -> QianfanV1Parser
-        ApiProtocol.TencentCloudTC3 -> TencentCloudTC3Parser
     }
 
     /**
@@ -179,9 +147,6 @@ internal object ProviderStreamParsers {
     fun forProvider(provider: String): ProviderStreamParser = when (provider) {
         "anthropic" -> anthropic
         "gemini" -> gemini
-        "hunyuan" -> hunyuan
-        "ernie" -> ernie
-        "minimax" -> minimax
         else -> openAiCompatible
     }
 

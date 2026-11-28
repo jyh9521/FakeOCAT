@@ -136,22 +136,81 @@ class ChatViewModel internal constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _currentSessionMessageIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _pinnedConversationMessages = MutableStateFlow<List<MessageEntity>>(emptyList())
     private val _showHistory = MutableStateFlow(false)
     val showHistory: StateFlow<Boolean> = _showHistory
-
-    val displayMessages: StateFlow<List<MessageEntity>> = kotlinx.coroutines.flow.combine(
-        chatHistory, _currentSessionMessageIds, _showHistory
-    ) { history, sessionIds, showFull ->
-        if (showFull) history else history.filter { it.id in sessionIds }
-    }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val bookmarkedMessages: StateFlow<List<BookmarkEntity>> = dbHelper.getBookmarkedMessagesFlow()
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun loadHistoryIntoDisplay() { _showHistory.value = true }
-    fun startNewChat() { _showHistory.value = false; _currentSessionMessageIds.value = emptySet() }
+    val displayMessages: StateFlow<List<MessageEntity>> = kotlinx.coroutines.flow.combine(
+        chatHistory,
+        _currentSessionMessageIds,
+        _showHistory,
+        _pinnedConversationMessages,
+        bookmarkedMessages
+    ) { history, sessionIds, showFull, pinned, bookmarks ->
+        if (showFull) {
+            history
+        } else {
+            val bookmarkedSourceIds = bookmarks.mapNotNull { it.sourceMessageId }.toSet()
+            val bookmarkIds = bookmarks.map { it.id }.toSet()
+            val syncedPinned = pinned.map { msg ->
+                val isBookmarked = if (msg.id > 0) {
+                    msg.id in bookmarkedSourceIds
+                } else {
+                    (-msg.id) in bookmarkIds
+                }
+                msg.copy(isBookmarked = isBookmarked)
+            }
+            val pinnedIds = syncedPinned.map { it.id }.toSet()
+            val sessionMessages = history.filter { it.id in sessionIds && it.id !in pinnedIds }
+            syncedPinned + sessionMessages
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun loadHistoryIntoDisplay() {
+        _pinnedConversationMessages.value = emptyList()
+        _showHistory.value = true
+    }
+
+    fun startNewChat() {
+        _showHistory.value = false
+        _currentSessionMessageIds.value = emptySet()
+        _pinnedConversationMessages.value = emptyList()
+    }
+
+    /**
+     * 将单条收藏作为独立对话打开，避免加载全部历史导致需要长时间滚动。
+     */
+    fun openBookmarkConversation(bookmark: BookmarkEntity) {
+        generationJob?.cancel()
+        generationJob = null
+        _isRequestInFlight.value = false
+        _uiState.value = ChatUiState.Idle
+        _showHistory.value = false
+        _currentSessionMessageIds.value = emptySet()
+
+        _pinnedConversationMessages.value = listOf(
+            MessageEntity(
+                id = bookmark.sourceMessageId ?: -bookmark.id,
+                text = bookmark.text,
+                isUser = bookmark.isUser,
+                timestamp = bookmark.messageTimestamp,
+                mode = bookmark.mode,
+                isBookmarked = true
+            )
+        )
+
+        viewModelScope.launch {
+            val conversation = dbHelper.getConversationForBookmark(bookmark)
+            if (conversation.isNotEmpty()) {
+                _pinnedConversationMessages.value = conversation
+            }
+        }
+    }
 
     // ══════════════════════════════════════════════
     // UI 状态
@@ -389,7 +448,11 @@ class ChatViewModel internal constructor(
     // ══════════════════════════════════════════════
     fun toggleBookmark(message: MessageEntity) {
         viewModelScope.launch {
-            if (message.id <= 0) return@launch
+            if (message.id == 0L) return@launch
+            if (message.id < 0L) {
+                dbHelper.removeBookmarkById(-message.id)
+                return@launch
+            }
             val isBookmarked = dbHelper.isMessageBookmarked(message.id)
             if (isBookmarked) {
                 dbHelper.removeBookmarkBySourceMessageId(message.id)

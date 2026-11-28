@@ -16,12 +16,6 @@ enum class ApiProtocol {
     /** Gemini 原生 generateContent API */
     GeminiNative,
 
-    /** DashScope 原生 text-generation API（input.messages + parameters.stream） */
-    DashScopeNative,
-
-    /** 百度千帆 v1 REST-RPC 格式 */
-    QianfanV1RPC,
-
     /** Azure OpenAI（请求体同 OpenAI，URL 路径和 header 不同） */
     AzureOpenAI,
 
@@ -32,10 +26,7 @@ enum class ApiProtocol {
     VertexAnthropic,
 
     /** GCP Vertex AI + Gemini 模型 */
-    VertexGemini,
-
-    /** 腾讯云 TC3 签名 API */
-    TencentCloudTC3
+    VertexGemini
 }
 
 /**
@@ -48,8 +39,8 @@ enum class AiAuthScheme {
     /** x-api-key: {api_key} + anthropic-version header */
     AnthropicApiKeyHeader,
 
-    /** Query parameter: ?key={api_key} */
-    GeminiApiKeyQuery,
+    /** x-goog-api-key: {api_key} header（Google Gemini REST API 官方推荐） */
+    GeminiApiKeyHeader,
 
     /** Azure header: api-key: {api_key} */
     AzureApiKey,
@@ -58,13 +49,7 @@ enum class AiAuthScheme {
     AwsSigV4,
 
     /** GCP OAuth 2.0 Bearer token */
-    GcpOAuth2Bearer,
-
-    /** 腾讯云 TC3-HMAC-SHA256 签名 */
-    TencentCloudTC3,
-
-    /** 百度 access_token 作为 query parameter */
-    BaiduAccessToken
+    GcpOAuth2Bearer
 }
 
 /**

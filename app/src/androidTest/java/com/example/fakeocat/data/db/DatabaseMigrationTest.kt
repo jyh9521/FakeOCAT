@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -132,6 +133,77 @@ class DatabaseMigrationTest {
         assertTrue(sourceIsNull)
 
         db.close()
+        helper.close()
+    }
+
+    @Test
+    fun getAllMessagesFlow_returns_latest_messages_when_exceeding_limit() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = context.getDatabasePath("ocat_database.db")
+        if (dbFile.exists()) dbFile.delete()
+
+        val helper = DatabaseHelper(context)
+        for (i in 1..210) {
+            helper.insertMessage(
+                com.example.fakeocat.data.db.entity.MessageEntity(
+                    text = "msg-$i",
+                    isUser = i % 2 == 1,
+                    timestamp = 1000L + i,
+                    mode = "FreeChat"
+                )
+            )
+        }
+
+        val latest = helper.getAllMessagesFlow(limit = 200).first()
+        assertEquals(200, latest.size)
+        assertEquals("msg-11", latest.first().text)
+        assertEquals("msg-210", latest.last().text)
+
+        helper.close()
+    }
+
+    @Test
+    fun getConversationForBookmark_returns_only_paired_turn_or_snapshot() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = context.getDatabasePath("ocat_database.db")
+        if (dbFile.exists()) dbFile.delete()
+
+        val helper = DatabaseHelper(context)
+        val q1Id = helper.insertMessage(
+            com.example.fakeocat.data.db.entity.MessageEntity(text = "Q1", isUser = true, timestamp = 100L, mode = "FreeChat")
+        )
+        val a1Id = helper.insertMessage(
+            com.example.fakeocat.data.db.entity.MessageEntity(text = "A1", isUser = false, timestamp = 101L, mode = "FreeChat")
+        )
+        helper.insertMessage(
+            com.example.fakeocat.data.db.entity.MessageEntity(text = "Q2", isUser = true, timestamp = 200L, mode = "FreeChat")
+        )
+        helper.insertMessage(
+            com.example.fakeocat.data.db.entity.MessageEntity(text = "A2", isUser = false, timestamp = 201L, mode = "FreeChat")
+        )
+
+        val bookmarkId = helper.addBookmarkFromMessage(
+            com.example.fakeocat.data.db.entity.MessageEntity(
+                id = a1Id,
+                text = "A1",
+                isUser = false,
+                timestamp = 101L,
+                mode = "FreeChat"
+            ),
+            createdAt = 102L
+        )
+        val bookmark = helper.getBookmarkedMessagesFlow().first().first { it.id == bookmarkId }
+
+        val paired = helper.getConversationForBookmark(bookmark)
+        assertEquals(listOf(q1Id, a1Id), paired.map { it.id })
+
+        // 清空历史后仍能以快照形式独立打开
+        helper.clearHistory()
+        val orphanBookmark = helper.getBookmarkedMessagesFlow().first().first { it.id == bookmarkId }
+        val fallback = helper.getConversationForBookmark(orphanBookmark)
+        assertEquals(1, fallback.size)
+        assertEquals("A1", fallback[0].text)
+
         helper.close()
     }
 }

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-11-28
+
+### Fixed
+- 修复聊天消息超过 200 条后无法正常查看新回复的问题：`DatabaseHelper.getAllMessagesFlow()` 改为按最新时间倒序取最近 200 条后再正序返回，并用 `EXISTS` 替代 `LEFT JOIN` 避免重复收藏导致列表异常。
+- 修复长对话下流式生成与错误提示可能停留在视口外的问题，优化聊天列表自动滚动定位。
+- 重构收藏跳转逻辑：每条收藏均作为独立对话打开（自动关联对应单轮问答对，历史清空后仍可通过快照独立打开），不再将全部历史合并到同一对话中。
+
+### Changed
+- 精简内置 AI 服务商，仅保留 **ChatGPT (OpenAI)**、**Claude (Anthropic)**、**Gemini**、**DeepSeek** 和 **小米 MiMo** 5 家主流服务商，移除其余 7 家及其专用认证/解析器。
+- 升级 5 家保留服务商至最新官方接入规范：
+  - **Claude (Anthropic)**：接入官方 `GET /v1/models` 动态模型列表，并过滤思考模型的 `thinking_delta`。
+  - **Gemini**：认证方式从 URL Query 参数 `?key=` 升级为 `x-goog-api-key` 请求头；流式解析过滤 `thought: true` 思考块，兼容 Gemini 2.5 / 3.x 思考模型。
+  - **小米 MiMo**：新增连接预热支持。
+- 同步更新三语 README（中文 / English / 日本語）及单元测试。
+
 ## [1.0.1] - 2026-06-14
 
 ### Added

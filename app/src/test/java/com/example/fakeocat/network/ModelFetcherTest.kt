@@ -46,16 +46,40 @@ class ModelFetcherTest {
     }
 
     // ══════════════════════════════════════════════
-    // Anthropic 不支持动态列表
+    // Anthropic 动态模型列表测试
     // ══════════════════════════════════════════════
 
     @Test
-    fun `fetchModels for Anthropic returns failure`() = runTest {
+    fun `fetchModels parses Anthropic response with headers correctly`() = runTest {
+        val responseBody = """
+        {
+            "data": [
+                {"id": "claude-sonnet-4-5", "display_name": "Claude Sonnet 4.5", "type": "model"},
+                {"id": "claude-haiku-4-5", "display_name": "Claude Haiku 4.5", "type": "model"}
+            ]
+        }
+        """.trimIndent()
+
+        val requestSlot = slot<Request>()
+        val response = Response.Builder()
+            .code(200)
+            .message("OK")
+            .protocol(Protocol.HTTP_1_1)
+            .request(Request.Builder().url("https://api.anthropic.com/v1/models").build())
+            .body(responseBody.toResponseBody("application/json".toMediaType()))
+            .build()
+
+        every { httpClient.newCall(capture(requestSlot)).execute() } returns response
+
         val anthropic = AiProviderCatalog.getProvider("anthropic")!!
+        val result = fetcher.fetchModels(anthropic, "sk-ant-test")
 
-        val result = fetcher.fetchModels(anthropic, "test-key")
-
-        assertTrue(result.isFailure)
+        assertTrue(result.isSuccess)
+        val models = result.getOrNull()!!
+        assertEquals(2, models.size)
+        assertTrue(models.any { it.id == "claude-sonnet-4-5" && it.displayName == "Claude Sonnet 4.5" })
+        assertEquals("sk-ant-test", requestSlot.captured.header("x-api-key"))
+        assertEquals("2023-06-01", requestSlot.captured.header("anthropic-version"))
     }
 
     // ══════════════════════════════════════════════
@@ -232,9 +256,11 @@ class ModelFetcherTest {
     @Test
     fun `all providers have correct supportsModelList flag`() {
         val byId = AiProviderCatalog.providers.associateBy { it.id }
-        assertFalse(byId["anthropic"]!!.supportsModelList)
+        assertTrue(byId["anthropic"]!!.supportsModelList)
         assertTrue(byId["openai"]!!.supportsModelList)
         assertTrue(byId["gemini"]!!.supportsModelList)
+        assertTrue(byId["deepseek"]!!.supportsModelList)
+        assertTrue(byId["mimo"]!!.supportsModelList)
     }
 
     @Test

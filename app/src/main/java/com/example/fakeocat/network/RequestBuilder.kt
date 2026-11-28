@@ -40,12 +40,6 @@ object RequestBuilder {
 
         ApiProtocol.GeminiNative,
         ApiProtocol.VertexGemini -> buildGemini(messages, temperature, maxTokens)
-
-        ApiProtocol.DashScopeNative -> buildDashScopeNative(model, messages, temperature, maxTokens, stream)
-
-        ApiProtocol.QianfanV1RPC -> buildQianfanV1(messages, temperature, stream)
-
-        ApiProtocol.TencentCloudTC3 -> buildTencentCloudTC3(model, messages, temperature, maxTokens, stream)
     }
 
     /**
@@ -71,13 +65,7 @@ object RequestBuilder {
         extraConfig: Map<String, String> = emptyMap()
     ): Triple<String, Map<String, String>, String> {
         // 1. 解析 URL
-        var url = profile.resolveUrl(extraConfig, model)
-
-        // 对于通过 URL query 参数传递认证信息的方案，将 key 追加到 URL
-        if (profile.authScheme == AiAuthScheme.GeminiApiKeyQuery) {
-            val separator = if (url.contains("?")) "&" else "?"
-            url = "${url}${separator}key=$apiKey"
-        }
+        val url = profile.resolveUrl(extraConfig, model)
 
         // 2. 构建请求体
         val body = buildRequestBody(profile.apiProtocol, model, messages, temperature, maxTokens)
@@ -108,7 +96,9 @@ object RequestBuilder {
             "x-api-key" to apiKey,
             "anthropic-version" to "2023-06-01"
         )
-        AiAuthScheme.GeminiApiKeyQuery -> emptyMap() // key 通过 URL query 参数传递
+        AiAuthScheme.GeminiApiKeyHeader -> mapOf(
+            "x-goog-api-key" to apiKey
+        )
         AiAuthScheme.AzureApiKey -> mapOf(
             "api-key" to apiKey
         )
@@ -132,12 +122,6 @@ object RequestBuilder {
                 secretAccessKey = secretAccessKey
             )
         }
-        AiAuthScheme.TencentCloudTC3 -> {
-            // TC3 签名需要完整的 payload，此处返回空 Map，
-            // 实际签名由 LlmClient 在获得完整 body 后调用 TencentCloudTC3Signer
-            emptyMap()
-        }
-        AiAuthScheme.BaiduAccessToken -> emptyMap() // access_token 通过 URL query 参数传递
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -233,95 +217,6 @@ object RequestBuilder {
                     maxTokens?.let { put("maxOutputTokens", it) }
                 })
             }
-        }
-        return json.toString()
-    }
-
-    // ══════════════════════════════════════════════════════════════
-    // DashScope Native
-    // ══════════════════════════════════════════════════════════════
-
-    /**
-     * DashScope 原生 API 格式。
-     * 关键差异：messages 在 `input` 中，stream 在 `parameters` 中。
-     */
-    private fun buildDashScopeNative(
-        model: String,
-        messages: List<Map<String, String>>,
-        temperature: Double?,
-        maxTokens: Int?,
-        stream: Boolean
-    ): String {
-        val json = JSONObject().apply {
-            put("model", model)
-            put("input", JSONObject().apply {
-                put("messages", messagesToJsonArray(messages))
-            })
-            put("parameters", JSONObject().apply {
-                put("stream", stream)
-                if (stream) put("incremental_output", true)
-                temperature?.let { put("temperature", it) }
-                maxTokens?.let { put("max_tokens", it) }
-            })
-        }
-        return json.toString()
-    }
-
-    // ══════════════════════════════════════════════════════════════
-    // Qianfan V1 RPC
-    // ══════════════════════════════════════════════════════════════
-
-    /**
-     * 百度千帆 v1 REST-RPC 格式。
-     * messages 在 body 顶层，无 model 字段（model 在 URL 路径中）。
-     */
-    private fun buildQianfanV1(
-        messages: List<Map<String, String>>,
-        temperature: Double?,
-        stream: Boolean
-    ): String {
-        val systemMessages = messages.filter { it["role"] == "system" }
-        val nonSystemMessages = messages.filter { it["role"] != "system" }
-
-        val json = JSONObject().apply {
-            put("messages", messagesToJsonArray(nonSystemMessages))
-            put("stream", stream)
-            temperature?.let { put("temperature", it) }
-            if (systemMessages.isNotEmpty()) {
-                put("system", systemMessages.joinToString("\n") { it["content"] ?: "" })
-            }
-        }
-        return json.toString()
-    }
-
-    // ══════════════════════════════════════════════════════════════
-    // Tencent Cloud TC3
-    // ══════════════════════════════════════════════════════════════
-
-    /**
-     * 腾讯云混元 TC3 格式。
-     * 请求体为大写键名的 OpenAI 兼容格式。
-     */
-    private fun buildTencentCloudTC3(
-        model: String,
-        messages: List<Map<String, String>>,
-        temperature: Double?,
-        maxTokens: Int?,
-        stream: Boolean
-    ): String {
-        val json = JSONObject().apply {
-            put("Model", model)
-            put("Stream", stream)
-            put("Messages", JSONArray().apply {
-                messages.forEach { msg ->
-                    put(JSONObject().apply {
-                        put("Role", msg["role"] ?: "user")
-                        put("Content", msg["content"] ?: "")
-                    })
-                }
-            })
-            temperature?.let { put("Temperature", it) }
-            maxTokens?.let { put("MaxTokens", it) }
         }
         return json.toString()
     }

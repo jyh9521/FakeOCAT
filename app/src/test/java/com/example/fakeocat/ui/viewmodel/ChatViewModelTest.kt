@@ -3,6 +3,7 @@ package com.example.fakeocat.ui.viewmodel
 import app.cash.turbine.test
 import com.example.fakeocat.data.PreferencesManager
 import com.example.fakeocat.data.db.DatabaseHelper
+import com.example.fakeocat.data.db.entity.BookmarkEntity
 import com.example.fakeocat.data.db.entity.MessageEntity
 import com.example.fakeocat.network.AiModel
 import com.example.fakeocat.network.LlmClient
@@ -239,6 +240,122 @@ class ChatViewModelTest {
         viewModel.displayMessages.test {
             val messages = awaitItem()
             assertTrue("默认应显示空列表", messages.isEmpty())
+            cancelAndConsumeRemainingEvents()
+        }
+    }
+
+    // ══════════════════════════════════════════════
+    // 独立收藏对话测试
+    // ══════════════════════════════════════════════
+
+    @Test
+    fun `openBookmarkConversation 仅加载该收藏对应的独立对话且不展开全部历史`() = runTest {
+        val q1 = MessageEntity(id = 10L, text = "你好怎么说", isUser = true, timestamp = 1000L, mode = "HowToSay")
+        val a1 = MessageEntity(id = 11L, text = "こんにちは", isUser = false, timestamp = 1001L, mode = "HowToSay", isBookmarked = true)
+        val q2 = MessageEntity(id = 20L, text = "谢谢怎么说", isUser = true, timestamp = 2000L, mode = "HowToSay")
+        val a2 = MessageEntity(id = 21L, text = "ありがとう", isUser = false, timestamp = 2001L, mode = "HowToSay", isBookmarked = true)
+
+        val bookmark1 = BookmarkEntity(
+            id = 1L,
+            sourceMessageId = 11L,
+            text = a1.text,
+            isUser = false,
+            messageTimestamp = a1.timestamp,
+            mode = a1.mode,
+            createdAt = 1002L
+        )
+        val bookmark2 = BookmarkEntity(
+            id = 2L,
+            sourceMessageId = 21L,
+            text = a2.text,
+            isUser = false,
+            messageTimestamp = a2.timestamp,
+            mode = a2.mode,
+            createdAt = 2002L
+        )
+
+        every { dbHelper.getAllMessagesFlow() } returns flowOf(listOf(q1, a1, q2, a2))
+        every { dbHelper.getBookmarkedMessagesFlow() } returns flowOf(listOf(bookmark2, bookmark1))
+        coEvery { dbHelper.getConversationForBookmark(bookmark1) } returns listOf(q1, a1)
+        coEvery { dbHelper.getConversationForBookmark(bookmark2) } returns listOf(q2, a2)
+
+        val vm = ChatViewModel(prefs, dbHelper, llmClient, ttsManager, responseCache, modelFetcher)
+
+        vm.displayMessages.test {
+            assertEquals(emptyList<MessageEntity>(), awaitItem())
+
+            // 先打开第一条收藏：只显示 q1 + a1，不混入 q2 + a2
+            vm.openBookmarkConversation(bookmark1)
+            testDispatcher.scheduler.advanceUntilIdle()
+            var firstConversation = awaitItem()
+            while (firstConversation.map { it.id } != listOf(10L, 11L)) {
+                firstConversation = awaitItem()
+            }
+            assertEquals(listOf(10L, 11L), firstConversation.map { it.id })
+            assertFalse(vm.showHistory.value)
+
+            // 再切换到第二条收藏：替换为 q2 + a2，不叠加第一条收藏
+            vm.openBookmarkConversation(bookmark2)
+            testDispatcher.scheduler.advanceUntilIdle()
+            var secondConversation = awaitItem()
+            while (secondConversation.map { it.id } != listOf(20L, 21L)) {
+                secondConversation = awaitItem()
+            }
+            assertEquals(listOf(20L, 21L), secondConversation.map { it.id })
+            assertFalse(vm.showHistory.value)
+
+            // 点击新对话后清空独立收藏对话
+            vm.startNewChat()
+            testDispatcher.scheduler.advanceUntilIdle()
+            var cleared = awaitItem()
+            while (cleared.isNotEmpty()) {
+                cleared = awaitItem()
+            }
+            assertEquals(emptyList<MessageEntity>(), cleared)
+
+            cancelAndConsumeRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `openBookmarkConversation 在历史已清空时仍以快照独立打开`() = runTest {
+        val orphanBookmark = BookmarkEntity(
+            id = 9L,
+            sourceMessageId = null,
+            text = "独立收藏快照",
+            isUser = false,
+            messageTimestamp = 5000L,
+            mode = "FreeChat",
+            createdAt = 5001L
+        )
+        val snapshotMsg = MessageEntity(
+            id = -9L,
+            text = "独立收藏快照",
+            isUser = false,
+            timestamp = 5000L,
+            mode = "FreeChat",
+            isBookmarked = true
+        )
+
+        every { dbHelper.getAllMessagesFlow() } returns flowOf(emptyList())
+        every { dbHelper.getBookmarkedMessagesFlow() } returns flowOf(listOf(orphanBookmark))
+        coEvery { dbHelper.getConversationForBookmark(orphanBookmark) } returns listOf(snapshotMsg)
+
+        val vm = ChatViewModel(prefs, dbHelper, llmClient, ttsManager, responseCache, modelFetcher)
+
+        vm.displayMessages.test {
+            assertEquals(emptyList<MessageEntity>(), awaitItem())
+
+            vm.openBookmarkConversation(orphanBookmark)
+            testDispatcher.scheduler.advanceUntilIdle()
+            var displayed = awaitItem()
+            while (displayed.size != 1 || displayed[0].text != "独立收藏快照" || !displayed[0].isBookmarked) {
+                displayed = awaitItem()
+            }
+            assertEquals(1, displayed.size)
+            assertEquals("独立收藏快照", displayed[0].text)
+            assertTrue(displayed[0].isBookmarked)
+
             cancelAndConsumeRemainingEvents()
         }
     }

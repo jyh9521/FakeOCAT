@@ -149,29 +149,36 @@ class ProviderStreamParsersTest {
     }
 
     @Test
-    fun provider_specific_fallbacks_cover_non_standard_fields() {
-        val ernie = ProviderStreamParsers.ernie.parse(null, """{"result":"ernie text"}""")
-        assertEquals(ParsedSseChunk.Text("ernie text"), ernie)
-
-        val minimax = ProviderStreamParsers.minimax.parse(null, """{"reply":"minimax text"}""")
-        assertEquals(ParsedSseChunk.Text("minimax text"), minimax)
-
-        val hunyuan = ProviderStreamParsers.hunyuan.parse(null, """{"reply":"hunyuan text"}""")
-        assertEquals(ParsedSseChunk.Text("hunyuan text"), hunyuan)
+    fun anthropic_parser_ignores_thinking_delta() {
+        val thinkingChunk = ProviderStreamParsers.anthropic.parse(
+            "content_block_delta",
+            """{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"internal thought"}}"""
+        )
+        assertTrue(thinkingChunk is ParsedSseChunk.Ignore)
     }
 
     @Test
-    fun ernie_fallback_after_openai_format() {
-        // ernie 先尝试 openai 格式，失败后尝试自己的格式
-        val chunk = ProviderStreamParsers.ernie.parse(null, """{"result":"仅 ernie 字段"}""")
-        assertEquals(ParsedSseChunk.Text("仅 ernie 字段"), chunk)
+    fun gemini_parser_skips_thought_parts_and_reads_answer() {
+        val data = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      {"thought": true, "text": "internal reasoning"},
+                      {"text": "final answer"}
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val chunk = ProviderStreamParsers.gemini.parse(null, data)
+        assertEquals(ParsedSseChunk.Text("final answer"), chunk)
     }
 
     @Test
     fun for_provider_routes_to_expected_behavior() {
-        val chunk = ProviderStreamParsers.forProvider("ernie").parse(null, """{"result":"ok"}""")
-        assertEquals(ParsedSseChunk.Text("ok"), chunk)
-
         val fallback = ProviderStreamParsers.forProvider("unknown").parse(null, """{"choices":[{"delta":{"content":"ok2"}}]}""")
         assertEquals(ParsedSseChunk.Text("ok2"), fallback)
     }
@@ -229,30 +236,6 @@ class ProviderStreamParsersTest {
         val chunk = ProviderStreamParsers.forProtocol(ApiProtocol.VertexGemini)
             .parse(null, data)
         assertEquals(ParsedSseChunk.Text("vertex"), chunk)
-    }
-
-    @Test
-    fun forProtocol_DashScopeNative_routes_to_dashscope_parser() {
-        val data = """{"output":{"choices":[{"message":{"content":"dashscope"}}]}}"""
-        val chunk = ProviderStreamParsers.forProtocol(ApiProtocol.DashScopeNative)
-            .parse(null, data)
-        assertEquals(ParsedSseChunk.Text("dashscope"), chunk)
-    }
-
-    @Test
-    fun forProtocol_QianfanV1RPC_routes_to_qianfan_parser() {
-        val data = """{"result":"qianfan text","is_end":false}"""
-        val chunk = ProviderStreamParsers.forProtocol(ApiProtocol.QianfanV1RPC)
-            .parse(null, data)
-        assertEquals(ParsedSseChunk.Text("qianfan text"), chunk)
-    }
-
-    @Test
-    fun forProtocol_TencentCloudTC3_routes_to_tc3_parser() {
-        val data = """{"Response":{"Choices":[{"Delta":{"Content":"tc3 text"}}]}}"""
-        val chunk = ProviderStreamParsers.forProtocol(ApiProtocol.TencentCloudTC3)
-            .parse(null, data)
-        assertEquals(ParsedSseChunk.Text("tc3 text"), chunk)
     }
 
     @Test

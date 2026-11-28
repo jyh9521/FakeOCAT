@@ -208,95 +208,6 @@ class RequestBuilderTest {
     }
 
     // ══════════════════════════════════════════════
-    // DashScope Native
-    // ══════════════════════════════════════════════
-
-    @Test
-    fun `buildRequestBody DashScope Native has input and parameters`() {
-        val body = RequestBuilder.buildRequestBody(
-            protocol = ApiProtocol.DashScopeNative,
-            model = "qwen-max",
-            messages = sampleMessages,
-            temperature = 0.7,
-            maxTokens = 2048
-        )
-        val json = JSONObject(body)
-        assertEquals("qwen-max", json.getString("model"))
-        // input.messages
-        val input = json.getJSONObject("input")
-        val messages = input.getJSONArray("messages")
-        assertEquals(2, messages.length())
-        // parameters
-        val params = json.getJSONObject("parameters")
-        assertTrue(params.getBoolean("stream"))
-        assertTrue(params.getBoolean("incremental_output"))
-        assertEquals(0.7, params.getDouble("temperature"), 0.001)
-        assertEquals(2048, params.getInt("max_tokens"))
-    }
-
-    @Test
-    fun `buildRequestBody DashScope Native non-stream has no incremental_output`() {
-        val body = RequestBuilder.buildRequestBody(
-            protocol = ApiProtocol.DashScopeNative,
-            model = "qwen-max",
-            messages = sampleMessages,
-            temperature = null,
-            maxTokens = null,
-            stream = false
-        )
-        val json = JSONObject(body)
-        val params = json.getJSONObject("parameters")
-        assertFalse(params.getBoolean("stream"))
-        assertFalse(params.has("incremental_output"))
-    }
-
-    // ══════════════════════════════════════════════
-    // Qianfan V1 RPC
-    // ══════════════════════════════════════════════
-
-    @Test
-    fun `buildRequestBody Qianfan V1 has no model field`() {
-        val body = RequestBuilder.buildRequestBody(
-            protocol = ApiProtocol.QianfanV1RPC,
-            model = "ernie-speed-128k",
-            messages = sampleMessages,
-            temperature = 0.9,
-            maxTokens = null
-        )
-        val json = JSONObject(body)
-        assertFalse(json.has("model"))
-        assertTrue(json.getBoolean("stream"))
-        assertEquals(0.9, json.getDouble("temperature"), 0.001)
-        assertEquals("You are a helpful assistant.", json.getString("system"))
-        val messages = json.getJSONArray("messages")
-        assertEquals(1, messages.length()) // 只有 user 消息
-    }
-
-    // ══════════════════════════════════════════════
-    // Tencent Cloud TC3
-    // ══════════════════════════════════════════════
-
-    @Test
-    fun `buildRequestBody Tencent Cloud TC3 uses uppercase keys`() {
-        val body = RequestBuilder.buildRequestBody(
-            protocol = ApiProtocol.TencentCloudTC3,
-            model = "hunyuan-lite",
-            messages = sampleMessages,
-            temperature = 0.6,
-            maxTokens = 1024
-        )
-        val json = JSONObject(body)
-        assertEquals("hunyuan-lite", json.getString("Model"))
-        assertTrue(json.getBoolean("Stream"))
-        assertEquals(0.6, json.getDouble("Temperature"), 0.001)
-        assertEquals(1024, json.getInt("MaxTokens"))
-        val messages = json.getJSONArray("Messages")
-        assertEquals(2, messages.length())
-        assertEquals("system", messages.getJSONObject(0).getString("Role"))
-        assertEquals("user", messages.getJSONObject(1).getString("Role"))
-    }
-
-    // ══════════════════════════════════════════════
     // buildRequest (full request info)
     // ══════════════════════════════════════════════
 
@@ -353,40 +264,7 @@ class RequestBuilderTest {
     }
 
     @Test
-    fun `buildRequest DashScope Native resolves URL correctly`() {
-        val qwen = AiProviderCatalog.getProvider("qwen")!!
-        val nativeProfile = qwen.getProfile("dashscope_native")!!
-        val (url, _, body) = RequestBuilder.buildRequest(
-            profile = nativeProfile,
-            model = "qwen-max",
-            messages = sampleMessages,
-            apiKey = "test-key",
-            temperature = 0.7,
-            maxTokens = 1024
-        )
-        assertEquals("https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation", url)
-        val json = JSONObject(body)
-        assertEquals("qwen-max", json.getString("model"))
-    }
-
-    @Test
-    fun `buildRequest Qianfan V1 resolves model in URL`() {
-        val ernie = AiProviderCatalog.getProvider("ernie")!!
-        val v1Profile = ernie.getProfile("qianfan_v1")!!
-        val (url, _, body) = RequestBuilder.buildRequest(
-            profile = v1Profile,
-            model = "ernie-speed-128k",
-            messages = sampleMessages,
-            apiKey = "test-token",
-            temperature = 0.7,
-            maxTokens = null
-        )
-        assertTrue(url.contains("ernie-speed-128k"))
-        assertFalse(url.contains("{model}"))
-    }
-
-    @Test
-    fun `buildRequest Gemini AI Studio appends key query parameter to URL`() {
+    fun `buildRequest Gemini AI Studio passes key via x-goog-api-key header`() {
         val gemini = AiProviderCatalog.getProvider("gemini")!!
         val aiStudioProfile = gemini.getProfile("ai_studio")!!
         val (url, headers, body) = RequestBuilder.buildRequest(
@@ -397,17 +275,15 @@ class RequestBuilderTest {
             temperature = 0.8,
             maxTokens = 2048
         )
-        // URL 应包含 &key= 查询参数
-        assertTrue(
-            "URL 应包含 API key 作为查询参数",
-            url.contains("&key=test-gemini-key")
-        )
+        // URL 不应暴露 API Key
+        assertFalse("URL 不应包含 key 查询参数", url.contains("key="))
         // URL 基础部分应正确解析 {model}
         assertTrue(
             "URL 应包含正确的模型名",
             url.contains("models/gemini-2.5-flash:streamGenerateContent")
         )
-        // GeminiApiKeyQuery 不应添加任何认证 header
+        // 应通过 x-goog-api-key header 传递密钥
+        assertEquals("test-gemini-key", headers["x-goog-api-key"])
         assertFalse("不应有 Authorization header", headers.containsKey("Authorization"))
         // 请求体应为正确的 Gemini 格式
         val json = JSONObject(body)

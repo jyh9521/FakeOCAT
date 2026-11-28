@@ -1,10 +1,7 @@
 package com.example.fakeocat.network
 
 import android.util.Log
-import com.example.fakeocat.network.auth.AwsSigV4Signer
-import com.example.fakeocat.network.auth.BaiduAccessTokenFetcher
 import com.example.fakeocat.network.auth.GcpOAuth2Signer
-import com.example.fakeocat.network.auth.TencentCloudTC3Signer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,18 +55,8 @@ internal class CachedDns : Dns {
             "api.anthropic.com",
             "generativelanguage.googleapis.com",
             "api.deepseek.com",
-            "api.x.ai",
-            "dashscope.aliyuncs.com",
-            "open.bigmodel.cn",
-            "api.moonshot.cn",
-            "api.moonshot.ai",              // Kimi 国际站
-            "api.minimax.chat",
             "api.xiaomimimo.com",
-            "token-plan-cn.xiaomimimo.com", // MiMo Token Plan
-            "api.hunyuan.cloud.tencent.com",
-            "qianfan.baidubce.com",
-            "aip.baidubce.com",             // 百度千帆 v1
-            "hunyuan.tencentcloudapi.com"   // 腾讯云 TC3
+            "token-plan-cn.xiaomimimo.com"  // MiMo Token Plan
             // Azure / AWS / GCP host 是动态的，无法预解析
         )
     }
@@ -199,23 +186,6 @@ class LlmClient() {
 
         // 添加 RequestBuilder 生成的 headers
         headers.forEach { (k, v) -> requestBuilder.addHeader(k, v) }
-
-        // 对于 TC3 签名，需要在获得完整 body 后重新签名
-        if (profile.authScheme == AiAuthScheme.TencentCloudTC3) {
-            val secretId = extraConfig["secret_id"]
-                ?: throw IllegalArgumentException("secret_id is required for TencentCloudTC3")
-            val region = extraConfig["region"] ?: "ap-guangzhou"
-            val tc3Headers = TencentCloudTC3Signer.sign(
-                service = "hunyuan",
-                action = "ChatCompletions",
-                payload = body,
-                secretId = secretId,
-                secretKey = effectiveApiKey,
-                region = region
-            )
-            // 清除 RequestBuilder 可能添加的 headers，使用 TC3 签名的 headers
-            tc3Headers.forEach { (k, v) -> requestBuilder.header(k, v) }
-        }
 
         val request = requestBuilder.build()
 
@@ -350,11 +320,6 @@ class LlmClient() {
         AiAuthScheme.GcpOAuth2Bearer -> {
             // apiKey 存储的是 Service Account JSON，需要先获取 access_token
             GcpOAuth2Signer.getAccessToken(apiKey, httpClient)
-        }
-        AiAuthScheme.BaiduAccessToken -> {
-            // apiKey 存储的是 API Key，需要 secret_key 获取 access_token
-            val secretKey = extraConfig["secret_key"] ?: apiKey
-            BaiduAccessTokenFetcher.getAccessToken(apiKey, secretKey, httpClient)
         }
         else -> apiKey
     }

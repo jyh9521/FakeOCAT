@@ -8,9 +8,9 @@ FakeOCAT is a multi-AI-service language learning Android app, inspired by [OCAT]
 
 ## 📱 Features
 
-- **🤖 12 AI Providers** — Built-in API adapters for OpenAI, Anthropic (Claude), Google (Gemini), Grok (xAI), Xiaomi MiMo, DeepSeek, Alibaba Qwen, Tencent Hunyuan, Baidu ERNIE, Zhipu AI (GLM), Kimi (Moonshot), and MiniMax. Switch freely at any time.
-- **🔀 Multi-Endpoint / Multi-Plan Support** — 8 providers offer multiple access methods: OpenAI (Direct / Azure OpenAI), Anthropic (Direct / AWS Bedrock / Google Vertex AI), Gemini (AI Studio / Vertex AI), Xiaomi MiMo (Pay-as-you-go / Token Plan), Alibaba Qwen (Compatible Mode / Native API), Baidu ERNIE (Qianfan v2 / Qianfan v1), Tencent Hunyuan (Independent API / Tencent Cloud API), Kimi (China / International).
-- **📋 Dynamic Model Fetching** — Query available model lists from each provider's API in real time, with dropdown selection and manual model name input.
+- **🤖 5 Major AI Providers** — Built-in API adapters for ChatGPT (OpenAI), Claude (Anthropic), Google (Gemini), DeepSeek, and Xiaomi MiMo. Switch freely at any time.
+- **🔀 Multi-Endpoint / Multi-Plan Support** — Multiple official access methods: OpenAI (Direct / Azure OpenAI), Anthropic (Direct / AWS Bedrock / Google Vertex AI), Gemini (AI Studio / Vertex AI), Xiaomi MiMo (Pay-as-you-go / Token Plan), and DeepSeek (Direct).
+- **📋 Dynamic Model Fetching** — All 5 providers support querying available model lists from their official `/models` API in real time, with dropdown selection and manual model name input.
 - **📖 Three Learning Modes** — "How to Say in X" (CN→Foreign translation), "What Does It Mean" (Foreign→CN explanation), and "Free Chat" (open-ended conversation), covering both input and output practice.
 - **⚡ Streaming Responses** — SSE-based streaming via OkHttp, displaying AI replies token by token in real time.
 - **📝 Markdown Rendering** — Rich text formatting with code highlighting, tables, lists, and pronunciation buttons with IPA annotations for keywords.
@@ -27,18 +27,11 @@ FakeOCAT is a multi-AI-service language learning Android app, inspired by [OCAT]
 
 | Provider | Endpoint Variants | Authentication |
 |----------|-------------------|----------------|
-| **OpenAI** | Direct / Azure OpenAI | Bearer Token / Azure API Key |
-| **Anthropic** | Direct / AWS Bedrock / GCP Vertex AI | API Key Header / AWS SigV4 / GCP OAuth 2.0 |
-| **Gemini** | AI Studio / Vertex AI | API Key (Query) / GCP OAuth 2.0 |
-| **Grok (xAI)** | Direct | Bearer Token |
-| **Xiaomi MiMo** | Pay-as-you-go / Token Plan | Bearer Token |
+| **ChatGPT (OpenAI)** | Direct / Azure OpenAI | Bearer Token / Azure API Key |
+| **Claude (Anthropic)** | Direct / AWS Bedrock / GCP Vertex AI | `x-api-key` + `anthropic-version` / AWS SigV4 / GCP OAuth 2.0 |
+| **Gemini** | AI Studio / Vertex AI | `x-goog-api-key` Header / GCP OAuth 2.0 |
 | **DeepSeek** | Direct | Bearer Token |
-| **Alibaba Qwen** | DashScope Compatible / DashScope Native | Bearer Token |
-| **Tencent Hunyuan** | Independent API / Tencent Cloud TC3 | Bearer Token / TC3-HMAC-SHA256 Signing |
-| **Baidu ERNIE** | Qianfan v2 / Qianfan v1 | Bearer Token / OAuth 2.0 Access Token |
-| **Zhipu AI** | Direct | Bearer Token |
-| **Kimi (Moonshot)** | China (moonshot.cn) / International (moonshot.ai) | Bearer Token |
-| **MiniMax** | Direct | Bearer Token |
+| **Xiaomi MiMo** | Pay-as-you-go / Token Plan | Bearer Token |
 
 ---
 
@@ -142,25 +135,19 @@ FakeOCAT/
 │   │   │   └── LanguageConfigManager.kt # Language configuration manager
 │   │   └── theme/                      # Material3 theme config (Color / Theme / Type)
 │   ├── network/                        # Network layer
-│   │   ├── AiProviderCatalog.kt        # 12 providers + endpoint configuration catalog
+│   │   ├── AiProviderCatalog.kt        # 5 providers + endpoint configuration catalog
 │   │   ├── EndpointProfile.kt          # Endpoint profile data model (URL templates, auth, protocol)
 │   │   ├── LlmClient.kt               # Unified streaming chat client (OkHttp SSE)
-│   │   ├── RequestBuilder.kt           # Protocol-specific request body builder (10 API protocols)
+│   │   ├── RequestBuilder.kt           # Protocol-specific request body builder (7 API protocols)
 │   │   ├── ProviderStreamParsers.kt    # Unified SSE stream parser dispatcher
 │   │   ├── ModelFetcher.kt             # Dynamic model list fetcher
 │   │   ├── ModelCache.kt               # Model list in-memory cache (30-min TTL)
 │   │   ├── ConnectionPrewarmer.kt      # Connection prewarmer
 │   │   ├── TtsManager.kt              # TTS text-to-speech manager
 │   │   ├── ResponseCache.kt           # AI response cache (in-memory LRU + disk)
-│   │   ├── auth/                       # Authentication signers
-│   │   │   ├── AwsSigV4Signer.kt      # AWS Signature V4 (Bedrock)
-│   │   │   ├── GcpOAuth2Signer.kt     # GCP Service Account OAuth 2.0 (Vertex AI)
-│   │   │   ├── TencentCloudTC3Signer.kt # Tencent Cloud TC3-HMAC-SHA256 signing
-│   │   │   └── BaiduAccessTokenFetcher.kt # Baidu OAuth 2.0 Access Token
-│   │   └── parsers/                    # Custom SSE parsers
-│   │       ├── DashScopeNativeParser.kt  # Alibaba DashScope native format
-│   │       ├── QianfanV1Parser.kt        # Baidu Qianfan v1 REST-RPC format
-│   │       └── TencentCloudTC3Parser.kt  # Tencent Cloud TC3 response format
+│   │   └── auth/                       # Authentication signers
+│   │       ├── AwsSigV4Signer.kt      # AWS Signature V4 (Bedrock)
+│   │       └── GcpOAuth2Signer.kt     # GCP Service Account OAuth 2.0 (Vertex AI)
 │   └── data/                           # Data layer
 │       ├── PreferencesManager.kt       # Configuration manager (DataStore + EncryptedSharedPreferences)
 │       └── db/                         # SQLite database
@@ -177,7 +164,7 @@ FakeOCAT/
 
 ## ⚠️ Disclaimer
 
-Although the app includes integration code for 12 providers, due to personal constraints only **Gemini**, **Xiaomi MiMo**, and **DeepSeek** have been fully tested and are guaranteed to work. The other 9 provider adapters are unverified implementations written without access to actual API keys. If you encounter issues with other providers, issues and pull requests are welcome.
+The app integrates the latest official APIs for 5 major providers: ChatGPT (OpenAI), Claude (Anthropic), Gemini, DeepSeek, and Xiaomi MiMo. Due to personal constraints, **Gemini**, **Xiaomi MiMo**, and **DeepSeek** have been fully tested on real devices. If you encounter any issues with OpenAI or Claude, issues and pull requests are welcome.
 
 ---
 

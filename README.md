@@ -8,9 +8,9 @@ FakeOCAT 是一款支持多种 AI 服务的语言学习 Android 应用，受 [OC
 
 ## 📱 功能特性
 
-- **🤖 12 家 AI 服务商** — 内置 OpenAI、Anthropic (Claude)、Google (Gemini)、Grok (xAI)、小米 MiMo、DeepSeek、阿里千问、腾讯混元、百度文心一言、智谱 (GLM)、Kimi (月之暗面)、MiniMax 的 API 适配，自由选择切换。
-- **🔀 多端点 / 多计划支持** — 8 家服务商提供多种接入方式：OpenAI（直连 / Azure OpenAI）、Anthropic（直连 / AWS Bedrock / Google Vertex AI）、Gemini（AI Studio / Vertex AI）、小米 MiMo（按量付费 / Token Plan）、阿里千问（兼容模式 / 原生 API）、百度文心一言（千帆 v2 / 千帆 v1）、腾讯混元（独立 API / 腾讯云 API）、Kimi（中国版 / 国际版）。
-- **📋 动态模型获取** — 通过 API 实时查询各服务商可用模型列表，支持下拉选择与手动输入模型名。
+- **🤖 5 家主流 AI 服务商** — 内置 ChatGPT (OpenAI)、Claude (Anthropic)、Google (Gemini)、DeepSeek、小米 MiMo 的最新 API 适配，自由选择切换。
+- **🔀 多端点 / 多计划支持** — 支持多种官方接入方式：OpenAI（直连 / Azure OpenAI）、Anthropic（直连 / AWS Bedrock / Google Vertex AI）、Gemini（AI Studio / Vertex AI）、小米 MiMo（按量付费 / Token Plan）、DeepSeek（直连）。
+- **📋 动态模型获取** — 5 家服务商均支持通过官方 `/models` 接口实时查询可用模型列表，支持下拉选择与手动输入模型名。
 - **📖 三种学习模式** — "用 X 语怎么说"（中→外翻译）、"什么意思"（外→中解释）、"自由聊天"（开放式对话），覆盖输入输出双向练习。
 - **⚡ 流式响应** — 基于 OkHttp SSE 的流式传输，逐 token 实时显示 AI 回复。
 - **📝 Markdown 渲染** — 支持代码高亮、表格、列表等富文本格式，关键词附带发音按钮与国际音标标注。
@@ -27,18 +27,11 @@ FakeOCAT 是一款支持多种 AI 服务的语言学习 Android 应用，受 [OC
 
 | 服务商 | 端点变体 | 认证方式 |
 |--------|----------|----------|
-| **OpenAI** | 直连 / Azure OpenAI | Bearer Token / Azure API Key |
-| **Anthropic** | 直连 / AWS Bedrock / GCP Vertex AI | API Key Header / AWS SigV4 / GCP OAuth 2.0 |
-| **Gemini** | AI Studio / Vertex AI | API Key (Query) / GCP OAuth 2.0 |
-| **Grok (xAI)** | 直连 | Bearer Token |
-| **小米 MiMo** | 按量付费 / Token Plan | Bearer Token |
+| **ChatGPT (OpenAI)** | 直连 / Azure OpenAI | Bearer Token / Azure API Key |
+| **Claude (Anthropic)** | 直连 / AWS Bedrock / GCP Vertex AI | `x-api-key` + `anthropic-version` / AWS SigV4 / GCP OAuth 2.0 |
+| **Gemini** | AI Studio / Vertex AI | `x-goog-api-key` Header / GCP OAuth 2.0 |
 | **DeepSeek** | 直连 | Bearer Token |
-| **阿里千问** | DashScope 兼容模式 / DashScope 原生 API | Bearer Token |
-| **腾讯混元** | 独立 API / 腾讯云 TC3 | Bearer Token / TC3-HMAC-SHA256 签名 |
-| **百度文心一言** | 千帆 v2 / 千帆 v1 | Bearer Token / OAuth 2.0 Access Token |
-| **智谱 AI** | 直连 | Bearer Token |
-| **Kimi（月之暗面）** | 中国版 (moonshot.cn) / 国际版 (moonshot.ai) | Bearer Token |
-| **MiniMax** | 直连 | Bearer Token |
+| **小米 MiMo** | 按量付费 / Token Plan | Bearer Token |
 
 ---
 
@@ -142,25 +135,19 @@ FakeOCAT/
 │   │   │   └── LanguageConfigManager.kt # 语言配置管理
 │   │   └── theme/                      # Material3 主题配置（Color / Theme / Type）
 │   ├── network/                        # 网络层
-│   │   ├── AiProviderCatalog.kt        # 12 家服务商 + 端点配置目录
+│   │   ├── AiProviderCatalog.kt        # 5 家服务商 + 端点配置目录
 │   │   ├── EndpointProfile.kt          # 端点配置数据模型（URL 模板、认证、协议）
 │   │   ├── LlmClient.kt               # 统一流式聊天客户端（OkHttp SSE）
-│   │   ├── RequestBuilder.kt           # 按协议构建请求体（10 种 API 协议）
+│   │   ├── RequestBuilder.kt           # 按协议构建请求体（7 种 API 协议）
 │   │   ├── ProviderStreamParsers.kt    # 统一 SSE 流解析器分发
 │   │   ├── ModelFetcher.kt             # 动态模型列表获取
 │   │   ├── ModelCache.kt               # 模型列表内存缓存（30 分钟 TTL）
 │   │   ├── ConnectionPrewarmer.kt      # 连接预热器
 │   │   ├── TtsManager.kt              # TTS 语音合成管理
 │   │   ├── ResponseCache.kt           # AI 响应缓存（内存 LRU + 磁盘）
-│   │   ├── auth/                       # 认证签名器
-│   │   │   ├── AwsSigV4Signer.kt      # AWS Signature V4（Bedrock）
-│   │   │   ├── GcpOAuth2Signer.kt     # GCP Service Account OAuth 2.0（Vertex AI）
-│   │   │   ├── TencentCloudTC3Signer.kt # 腾讯云 TC3-HMAC-SHA256 签名
-│   │   │   └── BaiduAccessTokenFetcher.kt # 百度 OAuth 2.0 Access Token
-│   │   └── parsers/                    # 自定义 SSE 解析器
-│   │       ├── DashScopeNativeParser.kt  # 阿里 DashScope 原生格式
-│   │       ├── QianfanV1Parser.kt        # 百度千帆 v1 REST-RPC 格式
-│   │       └── TencentCloudTC3Parser.kt  # 腾讯云 TC3 响应格式
+│   │   └── auth/                       # 认证签名器
+│   │       ├── AwsSigV4Signer.kt      # AWS Signature V4（Bedrock）
+│   │       └── GcpOAuth2Signer.kt     # GCP Service Account OAuth 2.0（Vertex AI）
 │   └── data/                           # 数据层
 │       ├── PreferencesManager.kt       # 配置管理（DataStore + EncryptedSharedPreferences）
 │       └── db/                         # SQLite 数据库
@@ -177,7 +164,7 @@ FakeOCAT/
 
 ## ⚠️ 免责声明
 
-虽然应用内集成了 12 家服务商的代码，但受限于个人条件，目前 **Gemini**、**小米 MiMo** 和 **DeepSeek** 已经过完整测试并确保可用。其他 9 家服务商的适配代码为"盲写"实现，未经实际 API 验证。如在使用其他服务商时遇到问题，欢迎提交 Issue 或 Pull Request。
+应用内集成了 ChatGPT (OpenAI)、Claude (Anthropic)、Gemini、DeepSeek 和小米 MiMo 共 5 家主流服务商的官方最新接入方案。受限于个人条件，其中 **Gemini**、**小米 MiMo** 和 **DeepSeek** 已经过真机完整测试；如在使用 OpenAI 或 Claude 接入时遇到问题，欢迎提交 Issue 或 Pull Request。
 
 ---
 
