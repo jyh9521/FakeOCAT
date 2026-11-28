@@ -41,7 +41,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: 运行 Lint 检查
-        run: ./gradlew lintDebug
+        run: ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" lintDebug
 
       - name: 上传 Lint 报告
         if: always()

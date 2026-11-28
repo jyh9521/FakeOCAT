@@ -41,7 +41,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: 运行单元测试
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" testDebugUnitTest
 
       - name: 上传测试报告
         if: always()

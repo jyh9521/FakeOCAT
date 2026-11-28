@@ -85,7 +85,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
+        run: ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" assembleRelease
 
       # ── 8. 提取 CHANGELOG 中对应版本的 Release Notes ──
       - name: 提取 Release Notes
